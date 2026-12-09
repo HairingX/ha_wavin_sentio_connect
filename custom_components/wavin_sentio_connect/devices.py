@@ -4,11 +4,11 @@ peripherals and units it reaches."""
 from __future__ import annotations
 
 from enum import IntEnum
+from typing import TypedDict
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers.typing import UNDEFINED
 
 from wavin_sentio_connect import PointKey, SentioPeripheral, controller_model
 
@@ -21,6 +21,17 @@ from .objects import (
     object_identifier,
     present_objects,
 )
+
+
+class _Name(TypedDict, total=False):
+    """A device's name, given only when the device is created."""
+
+    name: str | None
+
+
+def _name_if_new(new: bool, name: str | None) -> _Name:
+    """The name to create a device with; none for a device that exists, which keeps its own."""
+    return {"name": name} if new else {}
 
 
 def controller_identifier(data: SentioData) -> tuple[str, str]:
@@ -96,7 +107,7 @@ def register_devices(hass: HomeAssistant, entry: ConfigEntry, data: SentioData) 
             config_entry_id=entry.entry_id,
             identifiers={identifier},
             parent_device_id=controller.id,
-            name=(room.name or None) if new else UNDEFINED,
+            **_name_if_new(new, room.name or None),
             # A room never named on the controller is named by its number.
             translation_key="room" if numbered else None,
             translation_placeholders={"number": str(room.number)} if numbered else None,
@@ -116,7 +127,7 @@ def register_devices(hass: HomeAssistant, entry: ConfigEntry, data: SentioData) 
             identifiers={identifier},
             manufacturer=manufacturer,
             model=peripheral.model,
-            name=_peripheral_name(peripheral, room_names) if new else UNDEFINED,
+            **_name_if_new(new, _peripheral_name(peripheral, room_names)),
             serial_number=str(peripheral.serial_number),
             via_device_id=controller.id,
         )
@@ -165,7 +176,7 @@ def _register_object(
             config_entry_id=entry.entry_id,
             identifiers={identifier},
             parent_device_id=data.controller_device_id,
-            name=(own_name or None) if new else UNDEFINED,
+            **_name_if_new(new, own_name or None),
             translation_key=scope.value if new and not own_name else None,
             translation_placeholders=placeholders if new and not own_name else None,
         )
@@ -178,7 +189,7 @@ def _register_object(
         identifiers={identifier},
         # The model a unit reports, or the type the controller knows it as.
         model=model.name.replace("_", "/") if isinstance(model, IntEnum) else model,
-        name=(own_name or None) if new else UNDEFINED,
+        **_name_if_new(new, own_name or None),
         translation_key=scope.value if new and not own_name else None,
         translation_placeholders=placeholders if new and not own_name else None,
         via_device_id=data.controller_device_id,

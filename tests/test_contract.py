@@ -12,6 +12,7 @@ import re
 import tomllib
 from collections.abc import Iterator, Mapping
 from pathlib import Path
+from types import ModuleType
 from typing import Any, cast
 
 import homeassistant
@@ -402,4 +403,39 @@ def test_nothing_imports_modbus_event_connect_itself() -> None:
                 else []
             )
             found += [f"{path.name}: {m}" for m in modules if m.startswith("modbus_event_connect")]
+    assert found == []
+
+
+def _deprecated_names(path: Path) -> list[str]:
+    """The names Home Assistant marks deprecated that a module imports or reads from one of its modules."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    modules: dict[str, ModuleType] = {}
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("homeassistant"):
+            source = importlib.import_module(node.module or "")
+            for alias in node.names:
+                if hasattr(source, f"_DEPRECATED_{alias.name}"):
+                    found.append(f"{path.name}: {node.module}.{alias.name}")
+                if isinstance(member := getattr(source, alias.name, None), ModuleType):
+                    modules[alias.asname or alias.name] = member
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.startswith("homeassistant") and alias.asname:
+                    modules[alias.asname] = importlib.import_module(alias.name)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            module = modules.get(node.value.id)
+            if module is not None and hasattr(module, f"_DEPRECATED_{node.attr}"):
+                found.append(f"{path.name}: {module.__name__}.{node.attr}")
+    return found
+
+
+def test_nothing_uses_a_name_home_assistant_has_deprecated() -> None:
+    """Home Assistant reports a deprecated name once, when it is first imported: often before a test runs."""
+    found = [
+        name
+        for path in [*INTEGRATION.rglob("*.py"), *Path(__file__).parent.rglob("*.py")]
+        for name in _deprecated_names(path)
+    ]
     assert found == []

@@ -38,6 +38,8 @@ async def async_get_config_entry_diagnostics(
     data = entry.runtime_data
     client = data.client
     integration = await async_get_integration(hass, DOMAIN)
+    # A version is read from the package's files, which must not hold up the event loop.
+    libraries = await hass.async_add_executor_job(_library_versions)
     link = dict(client.diagnostics())
     level = link.pop("level")
     writes = cast(dict[str, list[dict[str, Any]]], link.pop("writes"))
@@ -51,7 +53,7 @@ async def async_get_config_entry_diagnostics(
             },
         },
         "integration_version": None if integration.version is None else str(integration.version),
-        "libraries": {name: _version(name) for name in LIBRARIES},
+        "libraries": libraries,
         "model": client.model.name,
         "identity": {
             name: REDACTED if name.endswith(REDACTED_VALUES) else found
@@ -114,6 +116,11 @@ def _hidden(key: str, found: dict[str, Any]) -> dict[str, Any]:
 def _plain(value: object) -> object:
     """`value` as JSON holds it: a state by its name."""
     return value.name if isinstance(value, Enum) else value
+
+
+def _library_versions() -> dict[str, str | None]:
+    """The installed version of each of `LIBRARIES`; None for one that is not installed."""
+    return {name: _version(name) for name in LIBRARIES}
 
 
 def _version(name: str) -> str | None:
